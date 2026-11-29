@@ -53,7 +53,7 @@ its own wallets.
    **Pay with crypto** button on the confirmation page or in the customer's order history) reuses the same link; a
    new one is created only when the order total changes or the link is about to expire.
 3. The customer picks a coin and pays. Each payment is forwarded to your wallet as soon as it confirms, minus the
-   NoncePay fee (1.25%, lower with volume) and the network cost.
+   NoncePay fee (1%, lower with volume) and the network cost.
 4. Once the confirmed payments cover the order, NoncePay sends a signed callback. The module verifies its
    `x-ca-signature` (RSA-SHA256) against the NoncePay public key, checks the link and the amount against what it
    stored, records the payment with the link id as transaction id and moves the order to **Payment accepted** (which
