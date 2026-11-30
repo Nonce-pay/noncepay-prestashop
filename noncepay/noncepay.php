@@ -53,7 +53,7 @@ class Noncepay extends PaymentModule
     {
         $this->name = 'noncepay';
         $this->tab = 'payments_gateways';
-        $this->version = '0.1.1';
+        $this->version = '0.2.0';
         $this->author = 'NoncePay';
         $this->need_instance = 0;
         $this->ps_versions_compliancy = ['min' => '1.7.8.0', 'max' => _PS_VERSION_];
@@ -196,6 +196,7 @@ class Noncepay extends PaymentModule
             'redirect_url' => $this->confirmationUrl($order),
             'callback_url' => $this->context->link->getModuleLink($this->name, 'callback', ['id_order' => (int) $order->id], true, null, (int) $order->id_shop),
             'description' => html_entity_decode(sprintf($this->l('Order %s'), $order->reference), ENT_QUOTES, 'UTF-8'),
+            'metadata' => ['order_id' => (string) $order->id, 'cart_id' => (string) $order->id_cart, 'reference' => (string) $order->reference],
         ]);
     }
 
@@ -242,7 +243,7 @@ class Noncepay extends PaymentModule
         if ($status === 'awaiting') {
             $settings = $this->settings();
             $checkout = new Checkout($settings, new DbStore(), new Api($settings->apiBase), $this->shop(), time());
-            if ($checkout->returnedFromPaidLink((int) $order->id, (string) Tools::getValue('link_id'), (string) Tools::getValue('success_token'))) {
+            if ($checkout->returnedFromPaidLink((int) $order->id, (string) Tools::getValue('success_token'))) {
                 $status = 'confirming';
             }
         }

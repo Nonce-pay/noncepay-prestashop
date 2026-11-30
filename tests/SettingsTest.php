@@ -19,7 +19,11 @@ final class SettingsTest extends TestCase
         ]);
         $this->assertSame([], $s->errors);
         $this->assertSame(['evm', 'tron', 'btc'], array_keys($s->wallets));
-        $this->assertSame('trc20/usdt,bep20/usdt,btc', $s->coins);
+        $this->assertSame([
+            ['asset' => 'usdt', 'network' => 'tron'],
+            ['asset' => 'usdt', 'network' => 'bsc'],
+            ['asset' => 'btc', 'network' => 'bitcoin'],
+        ], $s->assets);
         $this->assertSame('Acme Store', $s->merchantName);
         $this->assertSame('0.5', $s->tolerance);
         $this->assertSame('https://api.noncepay.app', $s->apiBase);
@@ -37,6 +41,22 @@ final class SettingsTest extends TestCase
         ]);
         $this->assertCount(5, $s->errors);
         $this->assertSame(['sol'], array_keys($s->wallets));
+    }
+
+    public function testMapsEveryStoredV1TickerToAnApiV2AssetAndRejectsUnknownOnes(): void
+    {
+        $s = Settings::fromParams(['address_evm' => '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', 'coins' => 'avax-c/usdc.e,sol/sol,erc20/usdt,bch']);
+        $this->assertSame([], $s->errors);
+        $this->assertSame([
+            ['asset' => 'usdc.e', 'network' => 'avalanche'],
+            ['asset' => 'sol', 'network' => 'solana'],
+            ['asset' => 'usdt', 'network' => 'ethereum'],
+            ['asset' => 'bch', 'network' => 'bitcoincash'],
+        ], $s->assets);
+
+        $s = Settings::fromParams(['address_evm' => '0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266', 'coins' => 'trc20/usdt,usdt']);
+        $this->assertSame(['Coins must be a comma-separated list of tickers such as trc20/usdt,bep20/usdt.'], $s->errors);
+        $this->assertSame([], $s->assets);
     }
 
     public function testRequiresAWalletAndAllowsHttpOnlyInTestMode(): void

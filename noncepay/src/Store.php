@@ -17,7 +17,8 @@ if (!defined('_PS_VERSION_')) {
  * Persistence for the links created per order and the cached public key.
  *
  * A link row: id_order, link_id, payment_url, success_token, amount, currency, tolerance,
- * expires_at, status (open, paid), created_at, paid_at.
+ * expires_at, status (open, paid), created_at, paid_at. link_id is the chk_ id of an API v2 checkout, or the
+ * uuid of a v1 link created before 0.2.0.
  */
 interface Store
 {
@@ -25,6 +26,9 @@ interface Store
     public function reusableLink(int $orderId, string $amount, string $currency, int $validUntil): ?array;
 
     public function findLink(string $linkId): ?array;
+
+    /** @return array[] Every link of an order. */
+    public function orderLinks(int $orderId): array;
 
     public function insertLink(array $row): void;
 

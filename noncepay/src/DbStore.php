@@ -62,6 +62,14 @@ final class DbStore implements Store
         return $row ?: null;
     }
 
+    public function orderLinks(int $orderId): array
+    {
+        $rows = \Db::getInstance()->executeS('SELECT * FROM `' . _DB_PREFIX_ . self::TABLE . '`
+            WHERE `id_order` = ' . (int) $orderId, false);
+
+        return is_array($rows) ? $rows : [];
+    }
+
     public function insertLink(array $row): void
     {
         $data = [];
