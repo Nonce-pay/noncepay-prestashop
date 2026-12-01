@@ -14,7 +14,7 @@ if (!defined('_PS_VERSION_')) {
 }
 
 /**
- * The payment link of an order awaiting payment: reused while it is open, created otherwise.
+ * The NoncePay checkout of an order awaiting payment: reused while it is open, created otherwise.
  */
 final class Checkout
 {
@@ -44,9 +44,9 @@ final class Checkout
     }
 
     /**
-     * The payment page of the order's open link for its current total, created when there is none.
+     * The payment page of the order's open checkout for its current total, created when there is none.
      *
-     * @param array{redirect_url:string,callback_url:string,description:string} $page
+     * @param array{redirect_url:string,callback_url:string,description:string,metadata:array<string,string>} $page
      *
      * @throws ApiException
      */
@@ -70,8 +70,10 @@ final class Checkout
 
         $row = $this->store->reusableLink($orderId, $amount, $currency, $this->now + self::REUSE_MARGIN);
         if ($row) {
+            $id = (string) $row['link_id'];
             try {
-                $status = $this->api->linkStatus((string) $row['link_id']);
+                // A v1 link stored before the switch to API v2 stays usable: its callbacks are still handled.
+                $status = Api::isCheckoutId($id) ? $this->api->checkoutStatus($id) : $this->api->linkStatus($id);
             } catch (ApiException $e) {
                 $status = 'open';
             }
@@ -81,12 +83,12 @@ final class Checkout
         }
 
         $expiresAt = $this->now + self::LINK_DAYS * 86400;
-        $link = $this->api->createLink($this->linkQuery($amount, $currency, $expiresAt, $page));
+        $checkout = $this->api->createCheckout($this->checkoutBody($amount, $currency, $expiresAt, $page));
         $this->store->insertLink([
             'id_order' => $orderId,
-            'link_id' => $link['link_id'],
-            'payment_url' => $link['payment_url'],
-            'success_token' => $link['success_token'],
+            'link_id' => $checkout['id'],
+            'payment_url' => $checkout['url'],
+            'success_token' => $checkout['success_token'],
             'amount' => $amount,
             'currency' => $currency,
             'tolerance' => $this->settings->tolerance,
@@ -95,48 +97,80 @@ final class Checkout
             'created_at' => $this->now,
         ]);
 
-        return $link['payment_url'];
+        return $checkout['url'];
     }
 
-    public function linkQuery(string $amount, string $currency, int $expiresAt, array $page): array
+    /**
+     * @param array{redirect_url:string,callback_url:string,description:string,metadata:array<string,string>} $page
+     */
+    public function checkoutBody(string $amount, string $currency, int $expiresAt, array $page): array
     {
-        $query = [
-            'kind' => 'payment',
-            'value' => $amount,
-            'currency' => strtolower($currency),
-        ];
+        $wallets = [];
         foreach ($this->settings->wallets as $family => $wallet) {
-            $query['address_' . $family] = $wallet;
+            $wallets[$family] = self::destination($wallet);
         }
-        if ($this->settings->coins !== '') {
-            $query['coins'] = $this->settings->coins;
+        $body = [
+            'amount' => $amount,
+            'currency' => strtolower($currency),
+            'wallets' => $wallets,
+        ];
+        if ($this->settings->assets) {
+            $body['assets'] = $this->settings->assets;
         }
-        $query['callback'] = (string) $page['callback_url'];
-        $query['json'] = 1;
-        $query['redirect_url'] = (string) $page['redirect_url'];
-        $query['item_description'] = Settings::truncate((string) $page['description'], self::MAX_DESCRIPTION);
+        $body['webhook_url'] = (string) $page['callback_url'];
+        $body['notify_detected'] = false;
+        $body['redirect_url'] = (string) $page['redirect_url'];
+        $body['description'] = Settings::truncate((string) $page['description'], self::MAX_DESCRIPTION);
         if ($this->settings->merchantName !== '') {
-            $query['merchant_name'] = $this->settings->merchantName;
+            $body['merchant_name'] = $this->settings->merchantName;
         }
         if ($this->settings->logoUrl !== '') {
-            $query['logo_url'] = $this->settings->logoUrl;
+            $body['logo_url'] = $this->settings->logoUrl;
         }
-        $query['expire_at'] = $expiresAt;
+        $body['expires_at'] = gmdate('Y-m-d\TH:i:s\Z', $expiresAt);
         if (!Decimal::isZero($this->settings->tolerance)) {
-            $query['tolerance'] = $this->settings->tolerance;
+            $body['tolerance_percent'] = $this->settings->tolerance;
         }
+        $body['metadata'] = $page['metadata'];
 
-        return $query;
+        return $body;
     }
 
-    /** The link the customer comes back with, when its token matches: proof they reached the paid page. */
-    public function returnedFromPaidLink(int $orderId, string $linkId, string $token): bool
+    /**
+     * A wallet setting as a v2 destination: the address, or the split 0.7@addressA|0.3@addressB as a list.
+     *
+     * @return string|array<int,array{address:string,share:string}>
+     */
+    private static function destination(string $wallet)
     {
-        if ($linkId === '' || $token === '') {
+        $outputs = [];
+        foreach (explode('|', $wallet) as $output) {
+            $parts = explode('@', $output, 2);
+            if (count($parts) !== 2) {
+                // A plain address, or a split the API rejects with its own message.
+                return $wallet;
+            }
+            $outputs[] = ['address' => $parts[1], 'share' => $parts[0]];
+        }
+
+        return $outputs;
+    }
+
+    /**
+     * Whether the customer comes back with the success token of one of the order's links or checkouts: proof they
+     * reached the paid page. The token is matched within the order, so the link_id or checkout_id sent along is not needed.
+     */
+    public function returnedFromPaidLink(int $orderId, string $token): bool
+    {
+        if ($token === '') {
             return false;
         }
-        $row = $this->store->findLink($linkId);
+        foreach ($this->store->orderLinks($orderId) as $row) {
+            if (hash_equals((string) $row['success_token'], $token)) {
+                return true;
+            }
+        }
 
-        return $row !== null && (int) $row['id_order'] === $orderId && hash_equals((string) $row['success_token'], $token);
+        return false;
     }
 }

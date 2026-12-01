@@ -32,6 +32,13 @@ final class MemoryStore implements Store
         return null;
     }
 
+    public function orderLinks(int $orderId): array
+    {
+        return array_values(array_filter($this->links, function ($row) use ($orderId) {
+            return $row['id_order'] === $orderId;
+        }));
+    }
+
     public function insertLink(array $row): void
     {
         $this->links[] = $row;
